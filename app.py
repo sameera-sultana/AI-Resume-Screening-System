@@ -6,8 +6,15 @@ from nltk.stem import WordNetLemmatizer
 from nltk.corpus import stopwords
 import nltk
 
-nltk.download('wordnet')
-nltk.download('stopwords')
+try:
+    stopwords.words('english')
+except:
+    nltk.download('stopwords')
+
+try:
+    nltk.data.find('corpora/wordnet')
+except:
+    nltk.download('wordnet')
 
 # Load saved model and vectorizer
 model = joblib.load("resume_model.pkl")
@@ -16,75 +23,121 @@ vectorizer = joblib.load("vectorizer.pkl")
 lemmatizer = WordNetLemmatizer()
 stop_words = set(stopwords.words('english'))
 
-# List of key skills to highlight
+# List of key skills
 KEY_SKILLS = [
     "python", "sql", "data analysis", "machine learning", "nlp", 
     "deep learning", "excel", "tableau", "communication", "marketing", 
     "hr", "payroll", "recruitment", "benefits", "employee relations"
 ]
 
+# -------- TEXT CLEANING --------
 def clean_text(text):
     text = re.sub(r'<.*?>', ' ', str(text))
-    text = re.sub(r'[^a-zA-Z]', ' ', text)
+    text = re.sub(r'[^a-zA-Z0-9]', ' ', text)  # improved
     text = text.lower()
-    text = " ".join(lemmatizer.lemmatize(word) for word in text.split() if word not in stop_words)
+    text = " ".join(
+        lemmatizer.lemmatize(word)
+        for word in text.split()
+        if word not in stop_words
+    )
     return text
 
+# -------- SKILL MATCHING --------
 def highlight_skills(text):
     text_lower = text.lower()
     present = [skill for skill in KEY_SKILLS if skill in text_lower]
     missing = [skill for skill in KEY_SKILLS if skill not in text_lower]
-    return present, missing
+    
+    # Match score
+    match_score = (len(present) / len(KEY_SKILLS)) * 100
+    
+    return present, missing, match_score
 
-st.title("🤖 AI Resume Screening System with Skill Highlighting")
-st.write("Paste a resume or upload a CSV file to predict job categories and see skill matches.")
+# -------- UI --------
+st.title("🤖 AI Resume Screening System")
+st.write("Upload or paste a resume to predict job role and analyze skills.")
 
-# --- Option 1: Single Resume ---
+# -------- SINGLE RESUME --------
 st.subheader("🔹 Single Resume Prediction")
 user_input = st.text_area("Paste Resume Text Here")
 
-if st.button("Predict Single Resume"):
+if st.button("Predict"):
     if user_input.strip() == "":
-        st.warning("⚠️ Please paste resume text to predict.")
+        st.warning("⚠️ Please paste resume text.")
     else:
         cleaned = clean_text(user_input)
         vector = vectorizer.transform([cleaned])
+
         prediction = model.predict(vector)[0]
 
-        # Skill highlighting
-        present_skills, missing_skills = highlight_skills(user_input)
+        # Confidence score
+        try:
+            probs = model.predict_proba(vector)
+            confidence = max(probs[0]) * 100
+        except:
+            confidence = None
 
+        # Skills
+        present_skills, missing_skills, match_score = highlight_skills(user_input)
+
+        # -------- OUTPUT --------
         st.success(f"✅ Predicted Category: **{prediction}**")
-        st.write(f"**Skills Found:** {', '.join(present_skills) if present_skills else 'None'}")
-        st.write(f"**Skills Missing:** {', '.join(missing_skills) if missing_skills else 'None'}")
 
-# --- Option 2: Bulk CSV Upload ---
+        if confidence:
+            st.write(f"🎯 Confidence: **{confidence:.2f}%**")
+
+        st.write(f"📊 Skill Match Score: **{match_score:.1f}%**")
+        st.progress(int(match_score))
+
+        st.write("### ✅ Skills Found")
+        st.write(", ".join(present_skills) if present_skills else "None")
+
+        st.write("### ❌ Skills Missing")
+        st.write(", ".join(missing_skills) if missing_skills else "None")
+
+# -------- BULK UPLOAD --------
 st.subheader("🔹 Bulk CSV Upload")
 uploaded_file = st.file_uploader("Upload Resume CSV", type=["csv"])
 
 if uploaded_file is not None:
     df = pd.read_csv(uploaded_file)
-    
+
     if 'Resume_str' not in df.columns:
         st.error("⚠️ CSV must have a column named 'Resume_str'.")
     else:
         predictions = []
+        confidences = []
+        scores = []
         skills_found = []
         skills_missing = []
 
         for resume in df['Resume_str']:
             cleaned = clean_text(resume)
             vector = vectorizer.transform([cleaned])
+
             pred = model.predict(vector)[0]
             predictions.append(pred)
 
-            present, missing = highlight_skills(resume)
+            # Confidence
+            try:
+                prob = model.predict_proba(vector)
+                conf = max(prob[0]) * 100
+            except:
+                conf = None
+
+            confidences.append(conf)
+
+            present, missing, match_score = highlight_skills(resume)
+
+            scores.append(match_score)
             skills_found.append(", ".join(present))
             skills_missing.append(", ".join(missing))
 
         df['Predicted_Category'] = predictions
+        df['Confidence (%)'] = confidences
+        df['Skill Match (%)'] = scores
         df['Skills_Found'] = skills_found
         df['Skills_Missing'] = skills_missing
 
-        st.success("✅ Predictions and skill matching completed!")
-        st.dataframe(df[['Resume_str', 'Predicted_Category', 'Skills_Found', 'Skills_Missing']])
+        st.success("✅ Bulk processing completed!")
+        st.dataframe(df)
