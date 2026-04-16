@@ -70,21 +70,12 @@ if st.button("Predict"):
 
         prediction = model.predict(vector)[0]
 
-        # Confidence score
-        try:
-            probs = model.predict_proba(vector)
-            confidence = max(probs[0]) * 100
-        except:
-            confidence = None
 
         # Skills
         present_skills, missing_skills, match_score = highlight_skills(user_input)
 
         # -------- OUTPUT --------
         st.success(f"✅ Predicted Category: **{prediction}**")
-
-        if confidence:
-            st.write(f"🎯 Confidence: **{confidence:.2f}%**")
 
         st.write(f"📊 Skill Match Score: **{match_score:.1f}%**")
         st.progress(int(match_score))
@@ -118,14 +109,6 @@ if uploaded_file is not None:
             pred = model.predict(vector)[0]
             predictions.append(pred)
 
-            # Confidence
-            try:
-                prob = model.predict_proba(vector)
-                conf = max(prob[0]) * 100
-            except:
-                conf = None
-
-            confidences.append(conf)
 
             present, missing, match_score = highlight_skills(resume)
 
@@ -134,7 +117,6 @@ if uploaded_file is not None:
             skills_missing.append(", ".join(missing))
 
         df['Predicted_Category'] = predictions
-        df['Confidence (%)'] = confidences
         df['Skill Match (%)'] = scores
         df['Skills_Found'] = skills_found
         df['Skills_Missing'] = skills_missing
